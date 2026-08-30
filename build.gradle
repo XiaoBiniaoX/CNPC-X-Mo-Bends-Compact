@@ -1,0 +1,106 @@
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net' }
+        maven { url = 'https://files.minecraftforge.net/maven' }
+        maven { url = 'https://repo.spongepowered.org/maven' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:3.+'
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
+apply plugin: 'net.minecraftforge.gradle'
+apply plugin: 'org.spongepowered.mixin'
+apply plugin: 'eclipse'
+
+version = mod_version
+group = mod_group
+archivesBaseName = mod_id
+
+sourceCompatibility = targetCompatibility = compileJava.sourceCompatibility = compileJava.targetCompatibility = '1.8'
+
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+}
+
+minecraft {
+    mappings channel: mappings_channel, version: mappings_version
+
+    runs {
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
+            property 'forge.logging.console.level', 'debug'
+            arg '-torg.spongepowered.asm.launch.MixinTweaker'
+        }
+    }
+}
+
+repositories {
+    maven { url = 'https://repo.spongepowered.org/maven' }
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // Mixin itself is supplied at runtime by MixinBooter, which the target pack
+    // already ships. Embedding a second copy would risk a version clash, so the
+    // library is compile-time only.
+    compileOnly('org.spongepowered:mixin:0.8.3-SNAPSHOT') {
+        exclude module: 'guava'
+        exclude module: 'commons-io'
+        exclude module: 'gson'
+    }
+
+    // MixinBooter is only needed for its ILateMixinLoader entrypoint. Its own
+    // annotation processor is deliberately not used: it ships the Mixin AP
+    // without the matching ASM, which breaks compilation.
+    compileOnly files('libs/!mixinbooter-10.7.jar')
+
+    // Hard dependencies, provided at runtime from the user's mods folder.
+    compileOnly fg.deobf(files('libs/[更多弯曲] MoBends_1.12.2-1.2.2-29.09.25-all.jar'))
+    compileOnly fg.deobf(files('libs/CustomNPCs_1.12.2-deobf.jar'))
+
+    // Generates the mixin refmap.
+    annotationProcessor 'org.spongepowered:mixin:0.8.3-SNAPSHOT'
+    annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+    annotationProcessor 'com.google.guava:guava:21.0'
+    annotationProcessor 'com.google.code.gson:gson:2.8.0'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    inputs.property 'mcversion', minecraft_version
+
+    from(sourceSets.main.resources.srcDirs) {
+        include 'mcmod.info'
+
+        expand 'mod_id': mod_id, 'mod_name': mod_name, 'version': project.version,
+                'mcversion': minecraft_version, 'mod_description': mod_description,
+                'mod_author': mod_author
+    }
+
+    from(sourceSets.main.resources.srcDirs) {
+        exclude 'mcmod.info'
+    }
+}
+
+sourceSets {
+    main {
+        refMap = mod_mixin_refmap.replace('${mod_id}', mod_id)
+    }
+}
+
+mixin {
+    config mod_mixin_configs.replace('${mod_id}', mod_id)
+}
+
+// No Mixin tweaker manifest is needed: MixinBooter discovers and queues this
+// mod's mixin config through the ILateMixinLoader entrypoint, which keeps the
+// jar a plain Forge mod.
+
+
+jar.finalizedBy('reobfJar')
